@@ -1,26 +1,29 @@
 import React, { useState } from "react";
-import { useWeb3 } from "./context/Web3Context";
+import { useWeb3, STATE_LABELS } from "./context/Web3Context";
 import { Navbar } from "./components/Navbar";
 import { AdminPanel } from "./components/AdminPanel";
 import { VoterStatus } from "./components/VoterStatus";
 import { CandidateCard } from "./components/CandidateCard";
 import { LiveResults } from "./components/LiveResults";
 import { ReceiptModal } from "./components/ReceiptModal";
-import {
-  Vote,
-  ShieldCheck,
-  Award,
-  Layers,
-  CheckCircle2,
-  X,
-  ExternalLink,
-  Info,
-} from "lucide-react";
+import { Vote, Layers, X, Info, Copy, Check } from "lucide-react";
 
 export const App = () => {
-  const { candidates, castVote, contractAddress, electionState, isAdmin } = useWeb3();
+  const {
+    candidates,
+    castVote,
+    contractAddress,
+    electionTitle,
+    electionState,
+    maxVotesPerVoter,
+    minQuorumVotes,
+    minVotesToWin,
+    isAdmin,
+    isOfficer,
+  } = useWeb3();
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [copiedContract, setCopiedContract] = useState(false);
 
   const handleOpenVoteConfirm = (candidate) => {
     setSelectedCandidate(candidate);
@@ -33,77 +36,134 @@ export const App = () => {
     await castVote(selectedCandidate.id);
   };
 
+  const handleCopyContract = () => {
+    if (!contractAddress) return;
+    navigator.clipboard.writeText(contractAddress);
+    setCopiedContract(true);
+    setTimeout(() => setCopiedContract(false), 2000);
+  };
+
+  const phaseSteps = ["Not Started", "Registration", "Voting Active", "Ended"];
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#0b0f19] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#F6F7F9] text-slate-900">
       {/* Top Navigation */}
       <Navbar />
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
-        {/* Hero Section */}
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <div className="inline-flex items-center space-x-2 px-4 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-semibold mb-4">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Verifiable • Tamper-Proof • Democratic</span>
-          </div>
-          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-white mb-4">
-            University Campus Election Portal
-          </h1>
-          <p className="text-sm sm:text-base text-slate-400 leading-relaxed">
-            Cast your student ballot with mathematical integrity on the Ethereum blockchain.
-            Every vote is cryptographically signed, recorded in real time, and backed by a verifiable receipt hash.
-          </p>
-
-          {/* Contract Address Pill */}
-          {contractAddress && (
-            <div className="mt-4 inline-flex items-center space-x-2 px-3.5 py-1 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 text-xs font-mono">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>Smart Contract:</span>
-              <span className="text-indigo-300 font-semibold">{contractAddress}</span>
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Institutional Page Header */}
+        <div className="surface-card rounded-lg p-6 mb-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                {electionTitle || "Student Council General Election"}
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                University Campus Election Portal
+              </h1>
+              <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
+                Review nominated candidates, verify your voter roll eligibility, and cast up to{" "}
+                <span className="font-semibold text-slate-800">{maxVotesPerVoter}</span>{" "}
+                cryptographically verifiable ballot(s). Minimum quorum:{" "}
+                <span className="font-semibold text-slate-800">{minQuorumVotes}</span> votes • Min to win:{" "}
+                <span className="font-semibold text-slate-800">{minVotesToWin}</span> votes.
+              </p>
             </div>
-          )}
+
+            {/* Right Metadata: Contract Address & Election Stepper */}
+            <div className="flex flex-col items-start lg:items-end gap-3 shrink-0">
+              {contractAddress && (
+                <button
+                  onClick={handleCopyContract}
+                  title="Copy Smart Contract Address"
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-mono text-slate-700 transition-colors"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                  <span className="text-slate-500">Contract:</span>
+                  <span className="font-medium text-slate-900">
+                    {contractAddress.slice(0, 8)}...{contractAddress.slice(-6)}
+                  </span>
+                  {copiedContract ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                </button>
+              )}
+
+              {/* Compact 4-Phase Stepper */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                {phaseSteps.map((step, idx) => {
+                  const isCurrent = electionState === idx;
+                  const isPast = electionState > idx;
+                  return (
+                    <div key={step} className="flex items-center gap-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded font-medium border ${
+                          isCurrent
+                            ? "bg-[#0F2942] text-white border-[#0F2942]"
+                            : isPast
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            : "bg-slate-50 text-slate-400 border-slate-200"
+                        }`}
+                      >
+                        {idx}. {step}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Voter Eligibility / Status Banner */}
+        {/* Voter Eligibility / Transaction Status */}
         <VoterStatus />
 
-        {/* Admin Dashboard (Only renders if connected wallet is Admin) */}
+        {/* Admin / Officer Console */}
         <AdminPanel />
 
         {/* Candidates Section */}
-        <section className="mb-12">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <section className="mb-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5 pb-3 border-b border-slate-200">
             <div>
-              <h2 className="text-2xl font-extrabold text-white flex items-center space-x-2">
-                <Vote className="w-6 h-6 text-indigo-400" />
-                <span>Nominated Candidates</span>
+              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <Vote className="w-5 h-5 text-[#0F2942]" />
+                <span>Official Ballot — Nominated Candidates</span>
               </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Select your candidate of choice and sign your ballot with MetaMask.
+              <p className="text-xs text-slate-500 mt-0.5">
+                Current phase:{" "}
+                <span className="font-medium text-slate-700">
+                  {STATE_LABELS[electionState]}
+                </span>
+                . Limit: {maxVotesPerVoter} vote(s) per registered student.
               </p>
             </div>
-            <div className="text-xs font-mono text-slate-400 bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-800 self-start sm:self-auto">
-              Total Nominees: <span className="font-bold text-slate-200">{candidates.length}</span>
+            <div className="text-xs font-mono text-slate-600 bg-white px-3 py-1 rounded-md border border-slate-200 self-start sm:self-auto tabular-nums">
+              Nominees: <span className="font-semibold text-slate-900">{candidates.length}</span>
             </div>
           </div>
 
           {candidates.length === 0 ? (
-            <div className="glass-panel rounded-3xl p-12 text-center">
-              <div className="w-16 h-16 rounded-3xl bg-slate-800/60 border border-slate-700/60 flex items-center justify-center text-slate-400 mx-auto mb-4">
-                <Layers className="w-8 h-8" />
+            <div className="surface-card rounded-lg p-12 text-center">
+              <div className="w-12 h-12 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 mx-auto mb-3">
+                <Layers className="w-6 h-6" />
               </div>
-              <h3 className="text-lg font-bold text-white mb-1">No Candidates Registered Yet</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto mb-6">
-                The Election Commission administrator will open candidate registration in Phase 1.
+              <h3 className="text-sm font-bold text-slate-900 mb-1">
+                No Candidates Registered
+              </h3>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                The Electoral Commission will register approved candidates during Phase 1 (Registration).
               </p>
-              {isAdmin && (
-                <p className="text-xs text-amber-400 font-semibold">
-                  Tip: Use the Administrator Panel above to transition to Phase 1 and register candidates.
+              {(isAdmin || isOfficer) && (
+                <p className="text-xs text-[#0F2942] font-medium mt-3">
+                  Ensure the election is in Phase 1 in the Administration Console above to add candidates.
                 </p>
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {candidates.map((cand) => (
                 <CandidateCard
                   key={cand.id}
@@ -115,64 +175,76 @@ export const App = () => {
           )}
         </section>
 
-        {/* Live Results & Tally Analytics */}
+        {/* Live Results, Outcome Certification, Receipt Verifier & Audit Log */}
         <LiveResults />
       </main>
 
       {/* Vote Confirmation Modal */}
       {confirmModalOpen && selectedCandidate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-md rounded-3xl bg-slate-900 border border-slate-700 p-6 md:p-8 shadow-2xl shadow-indigo-500/20 text-slate-100">
-            <button
-              onClick={() => setConfirmModalOpen(false)}
-              className="absolute top-5 right-5 p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 mb-4">
-              <Vote className="w-6 h-6" />
-            </div>
-
-            <h3 className="text-xl font-bold text-white mb-2">Confirm Your Ballot</h3>
-            <p className="text-xs text-slate-300 leading-relaxed mb-6">
-              You are about to submit an official vote for:
-            </p>
-
-            <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex items-center space-x-4 mb-6">
-              <img
-                src={selectedCandidate.imageUrl}
-                alt={selectedCandidate.name}
-                className="w-12 h-12 rounded-xl object-cover border border-slate-700"
-              />
-              <div>
-                <div className="font-bold text-white text-base">{selectedCandidate.name}</div>
-                <div className="text-xs text-indigo-400 font-medium">
-                  {selectedCandidate.department}
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300 mb-6 flex items-start space-x-2">
-              <Info className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                This transaction will invoke the smart contract. Once mined on the blockchain, your ballot is irreversible and cannot be changed.
-              </span>
-            </div>
-
-            <div className="flex items-center space-x-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[2px]">
+          <div className="relative w-full max-w-md rounded-lg bg-white border border-slate-200 shadow-xl text-slate-900 overflow-hidden">
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Confirm Ballot Submission</h3>
               <button
                 onClick={() => setConfirmModalOpen(false)}
-                className="flex-1 py-3 px-4 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800 border border-slate-700 transition-colors"
+                className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/60"
+                aria-label="Close confirmation"
               >
-                Cancel
+                <X className="w-4 h-4" />
               </button>
-              <button
-                onClick={handleConfirmVote}
-                className="flex-1 py-3 px-4 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 active:scale-98 transition-all shadow-md shadow-indigo-600/30"
-              >
-                Sign & Cast Ballot
-              </button>
+            </div>
+
+            <div className="p-6">
+              <p className="text-xs text-slate-600 mb-4">
+                Review your selection carefully before signing the transaction in MetaMask:
+              </p>
+
+              <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 flex items-center gap-3.5 mb-4">
+                <img
+                  src={
+                    selectedCandidate.imageUrl ||
+                    `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(
+                      selectedCandidate.name
+                    )}&backgroundColor=0f2942`
+                  }
+                  alt={selectedCandidate.name}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(
+                      selectedCandidate.name
+                    )}&backgroundColor=0f2942`;
+                  }}
+                  className="w-12 h-12 rounded-md object-cover border border-slate-200 bg-white"
+                />
+                <div>
+                  <div className="font-bold text-slate-900 text-sm">{selectedCandidate.name}</div>
+                  <div className="text-xs text-slate-600">
+                    {selectedCandidate.department}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-md bg-amber-50 border border-amber-200 text-xs text-amber-900 mb-6 flex items-start gap-2">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                <span>
+                  Once confirmed on the blockchain, your vote is final and cannot be altered or revoked.
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setConfirmModalOpen(false)}
+                  className="flex-1 py-2.5 px-4 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleConfirmVote}
+                  className="flex-1 py-2.5 px-4 rounded-md text-xs font-semibold text-white bg-[#0F2942] hover:bg-[#173a5c] transition-colors"
+                >
+                  Sign &amp; Cast Ballot
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -182,19 +254,19 @@ export const App = () => {
       <ReceiptModal />
 
       {/* Footer */}
-      <footer className="border-t border-slate-800/80 bg-slate-950/60 py-8 mt-16 text-center text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center space-x-2">
-            <span className="font-bold text-slate-300">CampusVote</span>
+      <footer className="border-t border-slate-200 bg-white py-6 mt-12 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-slate-700">CampusVote</span>
             <span>•</span>
-            <span>Decentralized Student Election System</span>
+            <span>Decentralized University Election System</span>
           </div>
-          <div className="flex items-center space-x-4 text-[11px] font-mono">
+          <div className="flex items-center gap-3 text-[11px] font-mono text-slate-400">
             <span>Solidity ^0.8.20</span>
             <span>•</span>
             <span>Ethers.js v6</span>
             <span>•</span>
-            <span>Hardhat Network</span>
+            <span>Ethereum EVM</span>
           </div>
         </div>
       </footer>
@@ -203,4 +275,3 @@ export const App = () => {
 };
 
 export default App;
-

@@ -1,50 +1,138 @@
-import React, { useState } from "react";
-import { useWeb3, STATE_LABELS } from "../context/Web3Context";
+import React, { useState, useEffect } from "react";
+import { useWeb3 } from "../context/Web3Context";
 import {
-  ShieldAlert,
+  Shield,
   UserPlus,
   Users,
-  Settings,
-  ChevronRight,
-  Sparkles,
-  Layers,
-  CheckCircle,
-  FileText,
+  SlidersHorizontal,
   AlertCircle,
   Send,
+  Check,
+  Settings2,
+  UserCog,
+  Scale,
+  Clock,
 } from "lucide-react";
 
 export const AdminPanel = () => {
   const {
     isAdmin,
+    isOfficer,
+    electionTitle,
     electionState,
+    maxVotesPerVoter,
+    minQuorumVotes,
+    minVotesToWin,
+    outcome,
+    configureElection,
     updateElectionState,
+    openVotingWithDuration,
+    setOfficerRole,
     addCandidate,
     registerSingleVoter,
     batchRegisterVoters,
+    resolveTie,
     totalRegisteredVoters,
     totalVotesCast,
     candidates,
     account,
   } = useWeb3();
 
-  // State for Candidate Form
+  // Election Rules Form
+  const [rulesForm, setRulesForm] = useState({
+    title: electionTitle,
+    maxVotes: maxVotesPerVoter,
+    quorum: minQuorumVotes,
+    minWin: minVotesToWin,
+  });
+
+  useEffect(() => {
+    setRulesForm({
+      title: electionTitle,
+      maxVotes: maxVotesPerVoter,
+      quorum: minQuorumVotes,
+      minWin: minVotesToWin,
+    });
+  }, [electionTitle, maxVotesPerVoter, minQuorumVotes, minVotesToWin]);
+
+  // Timed Voting Duration
+  const [durationMinutes, setDurationMinutes] = useState("");
+
+  // RBAC Officer Form
+  const [officerAddress, setOfficerAddress] = useState("");
+
+  // Tie Resolution Form
+  const [tieWinnerId, setTieWinnerId] = useState("");
+  const [tieNote, setTieNote] = useState("");
+
+  useEffect(() => {
+    if (outcome?.tiedCandidateIds?.length > 0) {
+      setTieWinnerId(String(outcome.tiedCandidateIds[0]));
+    }
+  }, [outcome]);
+
+  // Candidate Form
   const [candidateForm, setCandidateForm] = useState({
     name: "",
     department: "Computer Engineering",
     manifesto: "",
-    imageUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80",
+    imageUrl: "",
   });
 
-  // State for Voter Registration
+  // Voter Registration
   const [singleVoterAddress, setSingleVoterAddress] = useState("");
+  const [singleStudentId, setSingleStudentId] = useState("");
   const [batchVotersInput, setBatchVotersInput] = useState("");
   const [activeTab, setActiveTab] = useState("single"); // 'single' | 'batch'
 
-  // If not admin, do not render panel
-  if (!isAdmin) {
+  // Visible only to Chief Admin or appointed Election Officer
+  if (!isAdmin && !isOfficer) {
     return null;
   }
+
+  const canConfigureRules =
+    isAdmin && (electionState === 0 || electionState === 1) && totalVotesCast === 0;
+
+  const handleRulesSubmit = async (e) => {
+    e.preventDefault();
+    await configureElection(
+      rulesForm.title.trim(),
+      Number(rulesForm.maxVotes),
+      Number(rulesForm.quorum),
+      Number(rulesForm.minWin)
+    );
+  };
+
+  const handleTimedVoting = async (e) => {
+    e.preventDefault();
+    const mins = durationMinutes.trim() ? Number(durationMinutes) : 0;
+    if (mins < 0 || Number.isNaN(mins)) {
+      alert("Duration must be 0 or a positive number of minutes.");
+      return;
+    }
+    await openVotingWithDuration(mins);
+    setDurationMinutes("");
+  };
+
+  const handleOfficerSubmit = async (active) => {
+    const addr = officerAddress.trim();
+    if (!addr.startsWith("0x") || addr.length !== 42) {
+      alert("Please enter a valid 42-character Ethereum address (0x...).");
+      return;
+    }
+    await setOfficerRole(addr, active);
+    setOfficerAddress("");
+  };
+
+  const handleTieResolve = async (e) => {
+    e.preventDefault();
+    if (!tieNote.trim()) {
+      alert("Please provide an official resolution note.");
+      return;
+    }
+    await resolveTie(Number(tieWinnerId), tieNote.trim());
+    setTieNote("");
+  };
 
   const handleCandidateSubmit = async (e) => {
     e.preventDefault();
@@ -62,7 +150,7 @@ export const AdminPanel = () => {
       name: "",
       department: "Computer Engineering",
       manifesto: "",
-      imageUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80",
+      imageUrl: "",
     });
   };
 
@@ -73,8 +161,9 @@ export const AdminPanel = () => {
       alert("Please enter a valid 42-character Ethereum address (0x...).");
       return;
     }
-    await registerSingleVoter(addr);
+    await registerSingleVoter(addr, singleStudentId.trim());
     setSingleVoterAddress("");
+    setSingleStudentId("");
   };
 
   const handleBatchVoterSubmit = async (e) => {
@@ -95,151 +184,359 @@ export const AdminPanel = () => {
     setBatchVotersInput("");
   };
 
-  // Helper to load sample addresses
-  const loadSampleVoterAddresses = () => {
-    const sampleAccounts = [
-      "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-      "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-      "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
-      "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
-      "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
-    ];
-    setBatchVotersInput(sampleAccounts.join("\n"));
-  };
+  const phases = [
+    {
+      id: 0,
+      label: "Phase 0",
+      title: "Not Started",
+      desc: "Pre-election setup & rules",
+    },
+    {
+      id: 1,
+      label: "Phase 1",
+      title: "Open Registration",
+      desc: "Add nominees & whitelist voters",
+    },
+    {
+      id: 2,
+      label: "Phase 2",
+      title: "Open Live Voting",
+      desc: "Accept student ballots on-chain",
+    },
+    {
+      id: 3,
+      label: "Phase 3",
+      title: "End Election & Tally",
+      desc: "Seal ballot box & certify outcome",
+    },
+  ];
+
+  const isTied = electionState === 3 && outcome?.status === 3;
 
   return (
-    <section className="mb-12">
-      {/* Admin Panel Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-amber-500/10 via-indigo-500/10 to-violet-500/10 border border-amber-500/30 p-6 md:p-8 mb-8 backdrop-blur-xl">
-        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
+    <section className="mb-10">
+      {/* Commissioner / Officer Console Container */}
+      <div className="surface-card rounded-lg overflow-hidden mb-6">
+        {/* Top Bar */}
+        <div className="px-6 py-5 bg-slate-50 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center space-x-2 text-amber-400 text-xs font-semibold uppercase tracking-wider mb-2">
-              <ShieldAlert className="w-4 h-4" />
-              <span>Election Commissioner Authority</span>
+            <div className="flex items-center gap-1.5 text-amber-800 text-[11px] font-semibold uppercase tracking-wider mb-1">
+              <Shield className="w-3.5 h-3.5" />
+              <span>
+                {isAdmin
+                  ? "Chief Election Commissioner Console"
+                  : "Election Officer (Registrar) Console"}
+              </span>
             </div>
-            <h2 className="text-2xl md:text-3xl font-extrabold text-white">
-              Administrator Control Panel
+            <h2 className="text-lg font-bold text-slate-900">
+              Election Administration
             </h2>
-            <p className="text-sm text-slate-300 mt-1 max-w-2xl">
-              You are connected with the designated Election Commission admin wallet (
-              <span className="font-mono text-amber-300">{account.slice(0, 6)}...{account.slice(-4)}</span>
-              ). Control election lifecycle transitions, manage candidates, and whitelist student voters.
+            <p className="text-xs text-slate-600 mt-0.5">
+              Signed in as{" "}
+              <span className="font-mono text-slate-800 bg-slate-200/70 px-1.5 py-0.5 rounded">
+                {account.slice(0, 6)}...{account.slice(-4)}
+              </span>
+              {isAdmin
+                ? " — Full governance authority (phases, limits, RBAC, tie-break, registration)."
+                : " — Delegated registrar authority (candidate & voter registration only)."}
             </p>
           </div>
 
-          {/* Quick Metrics */}
-          <div className="flex items-center space-x-3 bg-slate-900/90 border border-slate-800 rounded-2xl p-3 self-start md:self-auto">
-            <div className="text-center px-3 border-r border-slate-800">
-              <div className="text-lg font-bold text-white">{candidates.length}</div>
-              <div className="text-[10px] text-slate-400">Candidates</div>
+          {/* Summary Counters */}
+          <div className="flex items-center bg-white border border-slate-200 rounded-md divide-x divide-slate-200 self-start md:self-auto">
+            <div className="px-4 py-2 text-center">
+              <div className="text-base font-bold text-slate-900 tabular-nums">
+                {candidates.length}
+              </div>
+              <div className="text-[11px] text-slate-500">Candidates</div>
             </div>
-            <div className="text-center px-3 border-r border-slate-800">
-              <div className="text-lg font-bold text-amber-400">{totalRegisteredVoters}</div>
-              <div className="text-[10px] text-slate-400">Whitelisted</div>
+            <div className="px-4 py-2 text-center">
+              <div className="text-base font-bold text-slate-900 tabular-nums">
+                {totalRegisteredVoters}
+              </div>
+              <div className="text-[11px] text-slate-500">Registered</div>
             </div>
-            <div className="text-center px-3">
-              <div className="text-lg font-bold text-emerald-400">{totalVotesCast}</div>
-              <div className="text-[10px] text-slate-400">Votes Cast</div>
+            <div className="px-4 py-2 text-center">
+              <div className="text-base font-bold text-emerald-700 tabular-nums">
+                {totalVotesCast}
+              </div>
+              <div className="text-[11px] text-slate-500">Votes Cast</div>
             </div>
           </div>
         </div>
 
-        {/* Phase Control Stepper */}
-        <div className="mt-8 pt-6 border-t border-slate-800/80">
-          <div className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-4 flex items-center space-x-2">
-            <Settings className="w-4 h-4 text-indigo-400" />
-            <span>Election Lifecycle Phase Controller</span>
+        {/* Chief Admin Only: Phase Control & Timed Window */}
+        {isAdmin && (
+          <div className="p-6 border-b border-slate-100">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+              <div className="text-xs font-semibold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                <span>Election Phase Control</span>
+              </div>
+
+              {(electionState === 0 || electionState === 1) && (
+                <form onSubmit={handleTimedVoting} className="flex items-center gap-2">
+                  <div className="relative flex items-center">
+                    <Clock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="Duration (mins)"
+                      value={durationMinutes}
+                      onChange={(e) => setDurationMinutes(e.target.value)}
+                      className="w-36 pl-8 pr-2.5 py-1.5 rounded-md bg-white border border-slate-300 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 rounded-md text-xs font-medium bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
+                  >
+                    Open Timed Polls
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {phases.map((p) => {
+                const isActive = electionState === p.id;
+                const isLockedBackward = totalVotesCast > 0 && p.id < electionState;
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => updateElectionState(p.id)}
+                    disabled={isLockedBackward}
+                    className={`p-3.5 rounded-md border text-left transition-all ${
+                      isActive
+                        ? "bg-[#0F2942] border-[#0F2942] text-white shadow-sm"
+                        : isLockedBackward
+                        ? "bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed opacity-70"
+                        : "bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className={`text-[11px] font-mono font-semibold ${
+                          isActive ? "text-slate-300" : "text-slate-500"
+                        }`}
+                      >
+                        {p.label}
+                      </span>
+                      {isActive && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/15 text-white">
+                          <Check className="w-2.5 h-2.5" />
+                          Current
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-semibold text-sm">{p.title}</div>
+                    <div
+                      className={`text-xs mt-0.5 ${
+                        isActive ? "text-slate-300" : "text-slate-500"
+                      }`}
+                    >
+                      {p.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+        )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {/* Step 0: Not Started */}
-            <button
-              onClick={() => updateElectionState(0)}
-              className={`p-4 rounded-2xl border text-left transition-all ${
-                electionState === 0
-                  ? "bg-slate-800/90 border-slate-400 ring-2 ring-slate-400/20 text-white"
-                  : "bg-slate-900/40 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-mono font-semibold">Phase 0</span>
-                {electionState === 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-700 text-white">Active</span>}
-              </div>
-              <div className="font-semibold text-sm">Reset / Not Started</div>
-              <div className="text-xs text-slate-400 mt-1">Pre-election setup & configuration</div>
-            </button>
-
-            {/* Step 1: Registration */}
-            <button
-              onClick={() => updateElectionState(1)}
-              className={`p-4 rounded-2xl border text-left transition-all ${
-                electionState === 1
-                  ? "bg-amber-500/10 border-amber-500 ring-2 ring-amber-500/20 text-amber-300"
-                  : "bg-slate-900/40 border-slate-800 text-slate-400 hover:border-amber-500/40 hover:text-slate-200"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-mono font-semibold">Phase 1</span>
-                {electionState === 1 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Active</span>}
-              </div>
-              <div className="font-semibold text-sm">Open Registration</div>
-              <div className="text-xs text-slate-400 mt-1">Allow candidate additions & student whitelisting</div>
-            </button>
-
-            {/* Step 2: Voting Active */}
-            <button
-              onClick={() => updateElectionState(2)}
-              className={`p-4 rounded-2xl border text-left transition-all ${
-                electionState === 2
-                  ? "bg-emerald-500/10 border-emerald-500 ring-2 ring-emerald-500/20 text-emerald-300"
-                  : "bg-slate-900/40 border-slate-800 text-slate-400 hover:border-emerald-500/40 hover:text-slate-200"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-mono font-semibold">Phase 2</span>
-                {electionState === 2 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Live Now</span>}
-              </div>
-              <div className="font-semibold text-sm">Open Live Voting</div>
-              <div className="text-xs text-slate-400 mt-1">Students cast encrypted ballots on-chain</div>
-            </button>
-
-            {/* Step 3: Ended */}
-            <button
-              onClick={() => updateElectionState(3)}
-              className={`p-4 rounded-2xl border text-left transition-all ${
-                electionState === 3
-                  ? "bg-purple-500/10 border-purple-500 ring-2 ring-purple-500/20 text-purple-300"
-                  : "bg-slate-900/40 border-slate-800 text-slate-400 hover:border-purple-500/40 hover:text-slate-200"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-xs font-mono font-semibold">Phase 3</span>
-                {electionState === 3 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">Finalized</span>}
-              </div>
-              <div className="font-semibold text-sm">End Election & Tally</div>
-              <div className="text-xs text-slate-400 mt-1">Lock ballot box and reveal verified results</div>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Dual Admin Forms: Add Candidate + Whitelist Voters */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Form 1: Add Candidate */}
-        <div className="glass-panel rounded-3xl p-6 sm:p-8 relative">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-                <UserPlus className="w-5 h-5" />
+        {/* Tie Resolution Console (Appears only when Ended and Tied) */}
+        {isAdmin && isTied && (
+          <div className="p-6 bg-amber-50/60 border-b border-amber-200">
+            <div className="flex items-start gap-3 mb-4">
+              <div className="w-9 h-9 rounded-md bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-900 shrink-0">
+                <Scale className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-white">Add Election Candidate</h3>
-                <p className="text-xs text-slate-400">Register verified nominees on the blockchain</p>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Official Tie Resolution Required
+                </h3>
+                <p className="text-xs text-slate-700 mt-0.5">
+                  Multiple candidates tied at <strong>{outcome.highestVotes} votes</strong>. Following your university&apos;s tie-break protocol (e.g., faculty senate draw or runoff decision), select the certified winner below.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleTieResolve} className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <select
+                value={tieWinnerId}
+                onChange={(e) => setTieWinnerId(e.target.value)}
+                className="px-3 py-2 rounded-md bg-white border border-amber-300 text-xs font-medium text-slate-900 focus:outline-none focus:border-[#0F2942]"
+              >
+                {outcome.tiedCandidateIds.map((id) => {
+                  const cand = candidates.find((c) => c.id === id);
+                  return (
+                    <option key={id} value={id}>
+                      Ballot #{id + 1}: {cand?.name || `Candidate ${id}`} ({cand?.voteCount} votes)
+                    </option>
+                  );
+                })}
+              </select>
+
+              <input
+                type="text"
+                placeholder="Protocol note (e.g. Faculty Draw #2026-01)"
+                value={tieNote}
+                onChange={(e) => setTieNote(e.target.value)}
+                required
+                className="px-3 py-2 rounded-md bg-white border border-amber-300 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942]"
+              />
+
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-md text-xs font-semibold text-white bg-[#0F2942] hover:bg-[#173a5c] transition-colors"
+              >
+                Certify Tie-Break Winner
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* Chief Admin Only: Governance Limits & RBAC Officer Assignment */}
+        {isAdmin && (
+          <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6 bg-white">
+            {/* Governance Rules Form */}
+            <div className="lg:col-span-2">
+              <div className="flex items-center justify-between mb-3">
+                <div className="text-xs font-semibold text-slate-700 uppercase tracking-wider flex items-center gap-2">
+                  <Settings2 className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Vote Limits, Quorum &amp; Winning Threshold</span>
+                </div>
+                {!canConfigureRules && (
+                  <span className="text-[11px] text-slate-500">
+                    Locked after voting starts
+                  </span>
+                )}
+              </div>
+
+              <form onSubmit={handleRulesSubmit} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Election Title
+                  </label>
+                  <input
+                    type="text"
+                    value={rulesForm.title}
+                    onChange={(e) => setRulesForm({ ...rulesForm, title: e.target.value })}
+                    disabled={!canConfigureRules}
+                    className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-[#0F2942] disabled:bg-slate-50 disabled:text-slate-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Max Votes / Student
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="5"
+                    value={rulesForm.maxVotes}
+                    onChange={(e) => setRulesForm({ ...rulesForm, maxVotes: e.target.value })}
+                    disabled={!canConfigureRules}
+                    className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-300 text-xs text-slate-900 tabular-nums focus:outline-none focus:border-[#0F2942] disabled:bg-slate-50 disabled:text-slate-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Min Quorum (Total Votes)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={rulesForm.quorum}
+                    onChange={(e) => setRulesForm({ ...rulesForm, quorum: e.target.value })}
+                    disabled={!canConfigureRules}
+                    className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-300 text-xs text-slate-900 tabular-nums focus:outline-none focus:border-[#0F2942] disabled:bg-slate-50 disabled:text-slate-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Min Votes to Win
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={rulesForm.minWin}
+                    onChange={(e) => setRulesForm({ ...rulesForm, minWin: e.target.value })}
+                    disabled={!canConfigureRules}
+                    className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-300 text-xs text-slate-900 tabular-nums focus:outline-none focus:border-[#0F2942] disabled:bg-slate-50 disabled:text-slate-500"
+                  />
+                </div>
+
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    disabled={!canConfigureRules}
+                    className="w-full py-1.5 px-3 rounded-md text-xs font-medium bg-[#0F2942] hover:bg-[#173a5c] text-white disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors"
+                  >
+                    Save Rules
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* RBAC Election Officer Delegation */}
+            <div className="lg:border-l lg:border-slate-200 lg:pl-6">
+              <div className="text-xs font-semibold text-slate-700 uppercase tracking-wider flex items-center gap-2 mb-3">
+                <UserCog className="w-3.5 h-3.5 text-slate-500" />
+                <span>RBAC: Election Officers</span>
+              </div>
+              <p className="text-[11px] text-slate-500 mb-3">
+                Appoint faculty/committee officers to help register students and candidates without giving them phase-control access.
+              </p>
+              <div className="space-y-2.5">
+                <input
+                  type="text"
+                  placeholder="Officer wallet (0x...)"
+                  value={officerAddress}
+                  onChange={(e) => setOfficerAddress(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-md bg-white border border-slate-300 text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942]"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOfficerSubmit(true)}
+                    className="flex-1 py-1.5 px-3 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-900 text-white transition-colors"
+                  >
+                    Appoint Officer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOfficerSubmit(false)}
+                    className="py-1.5 px-3 rounded-md text-xs font-medium bg-white hover:bg-red-50 text-red-700 border border-slate-300 transition-colors"
+                  >
+                    Revoke
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Dual Registration Forms (Accessible to both Chief Admin and Officers) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Form 1: Add Candidate */}
+        <div className="surface-card rounded-lg p-6">
+          <div className="flex items-start justify-between gap-3 mb-5 pb-4 border-b border-slate-100">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-[#0F2942] shrink-0">
+                <UserPlus className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Register Candidate</h3>
+                <p className="text-xs text-slate-500">Add a nominee to the official ballot</p>
               </div>
             </div>
             {electionState !== 1 && (
-              <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center space-x-1">
+              <span className="text-[11px] px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 inline-flex items-center gap-1 shrink-0 font-medium">
                 <AlertCircle className="w-3 h-3" />
                 <span>Requires Phase 1</span>
               </span>
@@ -248,8 +545,8 @@ export const AdminPanel = () => {
 
           <form onSubmit={handleCandidateSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Full Name <span className="text-rose-400">*</span>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Full Name <span className="text-red-600">*</span>
               </label>
               <input
                 type="text"
@@ -258,19 +555,19 @@ export const AdminPanel = () => {
                 onChange={(e) => setCandidateForm({ ...candidateForm, name: e.target.value })}
                 disabled={electionState !== 1}
                 required
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942] focus:ring-1 focus:ring-[#0F2942] disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Department / Faculty <span className="text-rose-400">*</span>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Academic Department <span className="text-red-600">*</span>
               </label>
               <select
                 value={candidateForm.department}
                 onChange={(e) => setCandidateForm({ ...candidateForm, department: e.target.value })}
                 disabled={electionState !== 1}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-sm text-slate-900 focus:outline-none focus:border-[#0F2942] focus:ring-1 focus:ring-[#0F2942] disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
               >
                 <option value="Computer Engineering">Computer Engineering</option>
                 <option value="Mechanical Engineering">Mechanical Engineering</option>
@@ -282,37 +579,37 @@ export const AdminPanel = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Campaign Manifesto / Key Promises
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Campaign Statement / Manifesto
               </label>
               <textarea
                 rows={3}
-                placeholder="Describe key agenda points, campus improvements, and student welfare initiatives..."
+                placeholder="Outline key initiatives and platform commitments..."
                 value={candidateForm.manifesto}
                 onChange={(e) => setCandidateForm({ ...candidateForm, manifesto: e.target.value })}
                 disabled={electionState !== 1}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 disabled:opacity-50 disabled:cursor-not-allowed resize-none"
+                className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942] focus:ring-1 focus:ring-[#0F2942] disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed resize-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                Candidate Avatar / Photo URL
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Portrait Image URL (Optional)
               </label>
               <input
                 type="url"
-                placeholder="https://..."
+                placeholder="https://... (leave blank for auto-generated initials avatar)"
                 value={candidateForm.imageUrl}
                 onChange={(e) => setCandidateForm({ ...candidateForm, imageUrl: e.target.value })}
                 disabled={electionState !== 1}
-                className="w-full px-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942] focus:ring-1 focus:ring-[#0F2942] disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
               />
             </div>
 
             <button
               type="submit"
               disabled={electionState !== 1}
-              className="w-full mt-2 py-3 px-4 rounded-xl font-medium text-sm text-white bg-indigo-600 hover:bg-indigo-500 active:scale-98 disabled:opacity-40 disabled:hover:bg-indigo-600 disabled:cursor-not-allowed transition-all shadow-md shadow-indigo-600/20 flex items-center justify-center space-x-2"
+              className="w-full py-2.5 px-4 rounded-md font-medium text-xs text-white bg-[#0F2942] hover:bg-[#173a5c] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
             >
               <UserPlus className="w-4 h-4" />
               <span>Register Candidate On-Chain</span>
@@ -321,115 +618,119 @@ export const AdminPanel = () => {
         </div>
 
         {/* Form 2: Whitelist Voter Addresses */}
-        <div className="glass-panel rounded-3xl p-6 sm:p-8 relative">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                <Users className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-white">Whitelist Student Voters</h3>
-                <p className="text-xs text-slate-400">Authorize eligible campus wallet addresses</p>
-              </div>
-            </div>
-
-            {/* Single vs Batch Switcher */}
-            <div className="flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
-              <button
-                type="button"
-                onClick={() => setActiveTab("single")}
-                className={`px-3 py-1 rounded-lg transition-all ${
-                  activeTab === "single"
-                    ? "bg-indigo-600 text-white font-medium"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Single
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("batch")}
-                className={`px-3 py-1 rounded-lg transition-all ${
-                  activeTab === "batch"
-                    ? "bg-indigo-600 text-white font-medium"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Batch
-              </button>
-            </div>
-          </div>
-
-          {activeTab === "single" ? (
-            <form onSubmit={handleSingleVoterSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                  Student Ethereum Address <span className="text-rose-400">*</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
-                  value={singleVoterAddress}
-                  onChange={(e) => setSingleVoterAddress(e.target.value)}
-                  required
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-sm font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
-                />
-                <p className="text-[11px] text-slate-400 mt-1.5">
-                  Enter the student's 42-character hex public address.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-900/50 border border-slate-800/80 text-xs text-slate-300 space-y-1">
-                <div className="font-semibold text-slate-200">Whitelisting Rules:</div>
-                <div>• Addresses are recorded permanently in smart contract storage.</div>
-                <div>• Each registered address receives exactly 1 cryptographic ballot.</div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full mt-4 py-3 px-4 rounded-xl font-medium text-sm text-white bg-amber-600 hover:bg-amber-500 active:scale-98 transition-all shadow-md shadow-amber-600/20 flex items-center justify-center space-x-2"
-              >
-                <Send className="w-4 h-4" />
-                <span>Whitelist Student Address</span>
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleBatchVoterSubmit} className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-medium text-slate-300">
-                    Bulk Student Addresses (Comma or Line Separated)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={loadSampleVoterAddresses}
-                    className="text-[11px] text-indigo-400 hover:text-indigo-300 underline"
-                  >
-                    Load 5 Demo Wallets
-                  </button>
+        <div className="surface-card rounded-lg p-6 flex flex-col justify-between">
+          <div>
+            <div className="flex items-start justify-between gap-3 mb-5 pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-[#0F2942] shrink-0">
+                  <Users className="w-4 h-4" />
                 </div>
-                <textarea
-                  rows={5}
-                  placeholder={`0x70997970C51812dc3A010C7d01b50e0d17dc79C8\n0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\n0x90F79bf6EB2c4f870365E785982E1f101E93b906`}
-                  value={batchVotersInput}
-                  onChange={(e) => setBatchVotersInput(e.target.value)}
-                  required
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50 resize-none"
-                />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Manage Voter Roll</h3>
+                  <p className="text-xs text-slate-500">Authorize eligible student wallet addresses</p>
+                </div>
               </div>
 
-              <button
-                type="submit"
-                className="w-full py-3 px-4 rounded-xl font-medium text-sm text-white bg-amber-600 hover:bg-amber-500 active:scale-98 transition-all shadow-md shadow-amber-600/20 flex items-center justify-center space-x-2"
-              >
-                <Users className="w-4 h-4" />
-                <span>Execute Batch Whitelist</span>
-              </button>
-            </form>
-          )}
+              <div className="flex bg-slate-100 p-0.5 rounded-md border border-slate-200 text-xs shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("single")}
+                  className={`px-3 py-1 rounded transition-colors ${
+                    activeTab === "single"
+                      ? "bg-white text-slate-900 font-semibold shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Single
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("batch")}
+                  className={`px-3 py-1 rounded transition-colors ${
+                    activeTab === "batch"
+                      ? "bg-white text-slate-900 font-semibold shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Batch
+                </button>
+              </div>
+            </div>
+
+            {activeTab === "single" ? (
+              <form onSubmit={handleSingleVoterSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Student Wallet Address <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+                    value={singleVoterAddress}
+                    onChange={(e) => setSingleVoterAddress(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942] focus:ring-1 focus:ring-[#0F2942]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Student Roll No / ID (Anti-Sybil Binding, Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 2026-CS-042"
+                    value={singleStudentId}
+                    onChange={(e) => setSingleStudentId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942] focus:ring-1 focus:ring-[#0F2942]"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Hashed with <code className="font-mono">keccak256</code> on-chain to prevent one student registering multiple wallets.
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1">
+                  <div className="font-semibold text-slate-800">Whitelisting Policy</div>
+                  <div>• Current limit: {maxVotesPerVoter} vote(s) per registered student.</div>
+                  <div>• Each Student ID can only be bound to one wallet address.</div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 px-4 rounded-md font-medium text-xs text-white bg-[#0F2942] hover:bg-[#173a5c] transition-colors flex items-center justify-center gap-2"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Whitelist Student Address</span>
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleBatchVoterSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Bulk Wallet Addresses (Comma or Line Separated)
+                  </label>
+                  <textarea
+                    rows={6}
+                    placeholder={`0x70997970C51812dc3A010C7d01b50e0d17dc79C8\n0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\n0x90F79bf6EB2c4f870365E785982E1f101E93b906`}
+                    value={batchVotersInput}
+                    onChange={(e) => setBatchVotersInput(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F2942] focus:ring-1 focus:ring-[#0F2942] resize-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 px-4 rounded-md font-medium text-xs text-white bg-[#0F2942] hover:bg-[#173a5c] transition-colors flex items-center justify-center gap-2"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Execute Batch Whitelist</span>
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       </div>
     </section>
   );
 };
-
