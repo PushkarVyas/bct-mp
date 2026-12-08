@@ -1,0 +1,39 @@
+{
+  "name": "campus-vote",
+  "version": "1.0.0",
+  "description": "CampusVote – Blockchain-Based College Election System",
+  "main": "index.js",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "node": "hardhat node",
+    "deploy": "hardhat run scripts/deploy.js --network localhost",
+    "seed": "hardhat run scripts/seedData.js --network localhost",
+    "dev": "npm --prefix frontend run dev",
+    "frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build"
+  },
+  "keywords": [
+    "blockchain",
+    "ethereum",
+    "solidity",
+    "hardhat",
+    "voting",
+    "college-election",
+    "dapp",
+    "react",
+    "ethers"
+  ],
+  "author": "Principal Blockchain Engineer",
+  "license": "MIT",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-chai-matchers": "^2.0.0",
+    "@nomicfoundation/hardhat-ethers": "^3.0.0",
+    "@nomicfoundation/hardhat-network-helpers": "^1.0.0",
+    "@openzeppelin/contracts": "^5.6.1",
+    "chai": "^4.2.0",
+    "dotenv": "^18.0.10",
+    "ethers": "^6.4.0",
+    "hardhat": "^2.22.18"
+  }
+}
